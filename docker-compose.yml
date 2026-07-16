@@ -1,0 +1,50 @@
+
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: github-agent-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: githubagent
+      POSTGRES_PASSWORD: githubagent
+      POSTGRES_DB: githubagent
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: github-agent-n8n
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    env_file:
+      - .env
+    environment:
+      - N8N_SECURE_COOKIE=false
+      - TZ=Asia/Kolkata
+    volumes:
+      - n8n_data:/home/node/.n8n
+    depends_on:
+      - postgres
+
+  fastapi:
+    build:
+      context: ./fastapi
+    container_name: github-agent-fastapi
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./fastapi:/app
+    env_file:
+      - .env
+    depends_on:
+      - postgres
+      - n8n
+
+volumes:
+  postgres_data:
+  n8n_data:
