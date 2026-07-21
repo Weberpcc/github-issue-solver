@@ -7,3 +7,4 @@ __pycache__/
 n8n_data/
 postgres_data/
 starter.txt
+fastapi/app/workspace/

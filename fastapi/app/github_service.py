@@ -1,58 +1,37 @@
-from app.llm_service import analyze_text
-from app.git_service import clone_repository
+from app.workflow_service import execute_issue_workflow
 
 
 def analyze_github_issue(
-    title: str,
-    body: str,
+    owner: str,
+    repository: str,
     clone_url: str,
-    repo_name: str
+    issue_title: str,
+    issue_body: str,
 ):
     """
-    Analyze a GitHub issue using the LLM and clone the repository.
+    Executes the complete GitHub Issue Solver workflow.
 
-    Args:
-        title: GitHub issue title
-        body: GitHub issue description
-        clone_url: Repository clone URL
-        repo_name: Repository name
-
-    Returns:
-        Dictionary containing:
-        - AI analysis
-        - Local repository path
+    This service acts as the entry point for GitHub issue processing
+    and delegates the entire workflow to workflow_service.
     """
 
-    prompt = f"""
-You are a senior software engineer.
+    print("=" * 60)
+    print("GitHub Issue Received")
+    print("=" * 60)
+    print(f"Repository : {owner}/{repository}")
+    print(f"Issue Title: {issue_title}")
+    print()
 
-Analyze the following GitHub issue.
-
-Title:
-{title}
-
-Description:
-{body}
-
-Return:
-
-1. Short Summary
-2. Difficulty (Easy/Medium/Hard)
-3. Possible affected files
-4. Step-by-step implementation plan
-"""
-
-    # Step 1: Analyze the issue
-    analysis = analyze_text(prompt)
-
-    # Step 2: Clone the repository
-    repo_path = clone_repository(
+    result = execute_issue_workflow(
+        owner=owner,
+        repository=repository,
         clone_url=clone_url,
-        repo_name=repo_name
+        issue_title=issue_title,
+        issue_body=issue_body,
     )
 
-    # Step 3: Return both results
-    return {
-        "analysis": analysis,
-        "repository_path": str(repo_path)
-    }
+    print("=" * 60)
+    print("Workflow Completed Successfully")
+    print("=" * 60)
+
+    return result
