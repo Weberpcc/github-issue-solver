@@ -2,3 +2,4 @@ fastapi
 uvicorn[standard]
 requests
 openai
+requests>=2.32.0

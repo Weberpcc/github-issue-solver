@@ -5,6 +5,9 @@ from app.git_service import (
     list_repository_files,
     read_repository_files,
 )
+from app.github_api_service import (
+    create_pull_request,
+)
 from app.llm_service import (
     analyze_text,
     generate_patch,
@@ -14,6 +17,7 @@ from app.patch_applier import apply_patch
 from app.patch_validator import validate_patch
 from app.workflow_models import (
     GitOperationResult,
+    PullRequestResult,
     WorkflowResult,
 )
 
@@ -28,18 +32,20 @@ def execute_issue_workflow(
     """
     Executes the complete GitHub Issue Solver workflow.
 
-    Workflow:
-        1. Analyze the issue.
-        2. Clone the repository.
-        3. List repository files.
-        4. Select relevant files.
-        5. Read relevant files.
-        6. Build repository context.
-        7. Generate AI patch.
-        8. Validate patch.
-        9. Apply patch.
-        10. Commit and push changes.
-        11. Return workflow result.
+    Workflow
+
+        1. Analyze issue
+        2. Clone repository
+        3. Index repository
+        4. Select relevant files
+        5. Read files
+        6. Build repository context
+        7. Generate patch
+        8. Validate patch
+        9. Apply patch
+        10. Git operations
+        11. Create Pull Request
+        12. Return workflow result
     """
 
     print("=" * 60)
@@ -61,14 +67,16 @@ Title:
 Description:
 {issue_body}
 
-Provide a concise technical analysis describing:
+Provide:
 
 - probable cause
 - affected area
-- possible solution
+- recommended solution
 """
 
-    analysis = analyze_text(analysis_prompt)
+    analysis = analyze_text(
+        analysis_prompt,
+    )
 
     print("✓ Issue analyzed")
 
@@ -78,8 +86,7 @@ Provide a concise technical analysis describing:
 
     repository_path = clone_repository(
         clone_url=clone_url,
-        owner=owner,
-        repository=repository,
+        repo_name=repository,
     )
 
     print("✓ Repository cloned")
@@ -88,9 +95,13 @@ Provide a concise technical analysis describing:
     # Step 3 - List Repository Files
     # --------------------------------------------------
 
-    repository_files = list_repository_files(repository_path)
+    repository_files = list_repository_files(
+        repository_path,
+    )
 
-    print(f"✓ Indexed {len(repository_files)} files")
+    print(
+        f"✓ Indexed {len(repository_files)} files"
+    )
 
     # --------------------------------------------------
     # Step 4 - AI File Selection
@@ -102,15 +113,17 @@ Provide a concise technical analysis describing:
         repository_files=repository_files,
     )
 
-    print(f"✓ Selected {len(relevant_files)} relevant files")
+    print(
+        f"✓ Selected {len(relevant_files)} relevant files"
+    )
 
     # --------------------------------------------------
-    # Step 5 - Read Relevant Files
+    # Step 5 - Read Repository Files
     # --------------------------------------------------
 
     file_contents = read_repository_files(
-        repository_path=repository_path,
-        files=relevant_files,
+        repo_path=repository_path,
+        relevant_files=relevant_files,
     )
 
     print("✓ Repository files loaded")
@@ -122,19 +135,23 @@ Provide a concise technical analysis describing:
     repository_context = build_repository_context(
         issue_title=issue_title,
         issue_body=issue_body,
-        analysis=analysis,
+        repo_name=repository,
+        relevant_files=relevant_files,
         file_contents=file_contents,
     )
 
     print("✓ Repository context created")
-
     # --------------------------------------------------
     # Step 7 - Generate Patch
     # --------------------------------------------------
 
-    patch = generate_patch(repository_context)
+    patch = generate_patch(
+        repository_context,
+    )
 
-    print(f"✓ Patch generated ({len(patch.changes)} file(s))")
+    print(
+        f"✓ Patch generated ({len(patch.changes)} file(s))"
+    )
 
     # --------------------------------------------------
     # Step 8 - Validate Patch
@@ -156,7 +173,9 @@ Provide a concise technical analysis describing:
         repository_path=str(repository_path),
     )
 
-    print(f"✓ Applied changes to {len(modified_files)} file(s)")
+    print(
+        f"✓ Applied changes to {len(modified_files)} file(s)"
+    )
 
     # --------------------------------------------------
     # Step 10 - Git Operations
@@ -164,7 +183,9 @@ Provide a concise technical analysis describing:
 
     branch_name = (
         "ai-fix-"
-        + repository.replace("_", "-").replace(" ", "-").lower()
+        + repository.replace("_", "-")
+        .replace(" ", "-")
+        .lower()
     )
 
     commit_message = patch.summary
@@ -178,7 +199,80 @@ Provide a concise technical analysis describing:
     print("✓ Git operations completed")
 
     # --------------------------------------------------
-    # Step 11 - Return Result
+    # Stop if nothing was committed
+    # --------------------------------------------------
+
+    if not git_result["pushed"]:
+
+        print("No changes detected. Skipping Pull Request creation.")
+
+        return WorkflowResult(
+            analysis=analysis,
+            repository_path=str(repository_path),
+            repository_context=repository_context,
+            repository_files=repository_files,
+            relevant_files=relevant_files,
+            modified_files=modified_files,
+            patch=validated_patch,
+            git=GitOperationResult(
+                branch=git_result["branch"],
+                commit=git_result["commit"],
+                pushed=git_result["pushed"],
+                message=git_result["message"],
+            ),
+            pull_request=PullRequestResult(
+                created=False,
+                existing=False,
+                number=None,
+                url=None,
+                title=None,
+            ),
+        )
+
+    print("✓ Changes pushed successfully")
+    # --------------------------------------------------
+    # Step 11 - Create Pull Request
+    # --------------------------------------------------
+
+    print("Creating Pull Request...")
+
+    pr_result = create_pull_request(
+    owner=owner,
+    repository=repository,
+    title=f"AI Fix: {issue_title}",
+    body=f"""
+This Pull Request was automatically generated by the GitHub Issue Solver Agent.
+
+## Issue
+
+{issue_title}
+
+## Summary
+
+{patch.summary}
+
+## Commit
+
+{git_result["commit"]}
+""",
+    head_branch=git_result["branch"],
+    base_branch="main",
+)
+
+    print("✓ Pull Request available")
+
+    pr = pr_result["pull_request"]
+
+    pull_request = PullRequestResult(
+        created=pr_result["created"],
+        existing=not pr_result["created"],
+        number=pr["number"],
+        url=pr["html_url"],
+        title=pr["title"],
+    )
+
+    # --------------------------------------------------
+    # Step 12 - Return Workflow Result
     # --------------------------------------------------
 
     return WorkflowResult(
@@ -195,4 +289,5 @@ Provide a concise technical analysis describing:
             pushed=git_result["pushed"],
             message=git_result["message"],
         ),
+        pull_request=pull_request,
     )
